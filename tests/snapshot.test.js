@@ -53,8 +53,9 @@ describe('takeSnapshot', () => {
         timestamp: '2024-01-01T00-00-00Z',
         status: 200,
         userAgent: expect.stringContaining('Chrome'),
-        githubRunId: null,
       });
+      // githubRunId is null locally, but a string when running in GitHub Actions
+      expect(savedMeta.githubRunId === null || typeof savedMeta.githubRunId === 'string').toBe(true);
     } finally {
       server.close();
     }
