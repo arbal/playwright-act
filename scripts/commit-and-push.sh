@@ -19,6 +19,17 @@ if git diff --cached --quiet; then
   exit 0
 fi
 
+# Check repository size to prevent hitting GitHub limits
+repo_size_mb=$(du -sm .git 2>/dev/null | awk '{print $1}')
+echo "Repository size: ${repo_size_mb} MB"
+
+if [ "${repo_size_mb}" -gt 4096 ]; then
+  echo "ERROR: Repository size (${repo_size_mb} MB) exceeds 4GB limit."
+  echo "Implement archival strategy before proceeding."
+  echo "See https://github.com/arbal/playwright-act/issues for archival recommendations."
+  exit 1
+fi
+
 timestamp=${SNAPSHOT_TIMESTAMP:-$(date -u +"%Y-%m-%dT%H-%M-%SZ")}
 url=${SNAPSHOT_URL:-unknown-url}
 

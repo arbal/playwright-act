@@ -48,7 +48,14 @@ describe('takeSnapshot', () => {
       expect(savedText).toContain('World');
       expect(savedText).not.toContain('console.log');
       expect(result.timestamp).toBe('2024-01-01T00-00-00Z');
-      expect(savedMeta).toEqual({ url: `${url}/`, timestamp: '2024-01-01T00-00-00Z' });
+      expect(savedMeta).toMatchObject({
+        url: `${url}/`,
+        timestamp: '2024-01-01T00-00-00Z',
+        status: 200,
+        userAgent: expect.stringContaining('Chrome'),
+      });
+      // githubRunId is null locally, but a string when running in GitHub Actions
+      expect(savedMeta.githubRunId === null || typeof savedMeta.githubRunId === 'string').toBe(true);
     } finally {
       server.close();
     }
