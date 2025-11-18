@@ -20,6 +20,28 @@ function validateUrl(targetUrl) {
   }
 }
 
+async function retryWithBackoff(fn, options = {}) {
+  const { retries = 3, minTimeout = 2000, factor = 2, onFailedAttempt } = options;
+  let lastError;
+
+  for (let attempt = 1; attempt <= retries + 1; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt <= retries) {
+        if (onFailedAttempt) {
+          onFailedAttempt({ attemptNumber: attempt, message: error.message });
+        }
+        const delay = minTimeout * Math.pow(factor, attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 function getTimestamp(baseTimestamp) {
   if (baseTimestamp) {
     return baseTimestamp;
@@ -97,24 +119,35 @@ async function takeSnapshot(targetUrl, options = {}) {
     }
 
     const navigationTimeout = options.navigationTimeout === undefined ? 60000 : options.navigationTimeout;
-    let response;
-    try {
-      response = await page.goto(targetUrl, {
-        waitUntil: options.waitUntil || 'domcontentloaded',
-        timeout: navigationTimeout,
-      });
-    } catch (error) {
-      throw new Error(`Navigation failed: ${error.message}`);
-    }
+    const logger = resolveLogger(options.logger);
 
-    if (!response) {
-      throw new Error('Navigation failed: no response received.');
-    }
+    const response = await retryWithBackoff(
+      async () => {
+        const resp = await page.goto(targetUrl, {
+          waitUntil: options.waitUntil || 'domcontentloaded',
+          timeout: navigationTimeout,
+        });
 
-    const status = response.status();
-    if (status < 200 || status >= 400) {
-      throw new Error(`Navigation failed: received HTTP status ${status}.`);
-    }
+        if (!resp) {
+          throw new Error('Navigation failed: no response received.');
+        }
+
+        const status = resp.status();
+        if (status < 200 || status >= 400) {
+          throw new Error(`Navigation failed: received HTTP status ${status}.`);
+        }
+
+        return resp;
+      },
+      {
+        retries: 3,
+        factor: 2,
+        minTimeout: 2000,
+        onFailedAttempt: (error) => {
+          logger.warn(`Navigation attempt ${error.attemptNumber} failed: ${error.message}. Retrying...`);
+        },
+      }
+    );
 
     await waitForPageSettled(page, options);
 
@@ -137,7 +170,7 @@ async function takeSnapshot(targetUrl, options = {}) {
     const metadata = {
       url: targetUrl,
       timestamp: snapshotDirName,
-      status,
+      status: response.status(),
       userAgent,
       githubRunId: process.env.GITHUB_RUN_ID || null,
     };
